@@ -1,3 +1,5 @@
+mod lpm;
+
 use std::collections::HashMap;
 
 pub fn cra(req_per_min: &HashMap<String, u32>, vpid: &str, on_demand: bool) {
