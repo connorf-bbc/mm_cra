@@ -1,10 +1,74 @@
+mod hash;
 mod lpm;
+mod machine;
 
+use core::net::Ipv4Addr;
 use std::collections::HashMap;
 
-pub fn cra(req_per_min: &HashMap<String, u32>, vpid: &str, on_demand: bool) {
-    let k = get_serving_machine_count(req_per_min, vpid, on_demand);
-    let p = get_popularity_score(req_per_min, vpid, on_demand);
+struct MatchmakerState {
+    request_frequency: HashMap<String, u32>,
+    routes: lpm::V4Matcher<machine::MachineGroup>,
+}
+
+struct Request {
+    ip: Ipv4Addr,
+    vpid: String,
+    on_demand: bool,
+}
+
+fn cra(matchmaker_state: &MatchmakerState, request: &Request) -> Option<String> {
+    let k = get_serving_machine_count(&matchmaker_state.request_frequency, &request.vpid, request.on_demand);
+    let p = get_popularity_score(&matchmaker_state.request_frequency, &request.vpid, request.on_demand);
+    let vipd_hash = hash::fnv1a_str(&request.vpid, None);
+
+    let mut fallback_machines = Vec::new();
+
+    for group in matchmaker_state.routes.matches(&request.ip) {
+        let mut machines: Vec<_> = group.machines
+            .iter()
+            .filter(|m| m.popularity_threshold >= p)
+            .filter(|m| !group.is_core || m.is_active)
+            .collect();
+        
+        if machines.is_empty() {
+            continue;
+        }
+
+        fallback_machines.extend(machines.clone());
+
+        if 0 < k && k < machines.len() as i32 {
+            machines.sort_unstable_by(|a, b| {
+                let wa = rendezvous_hash_weighting(&a, vipd_hash);
+                let wb = rendezvous_hash_weighting(&b, vipd_hash);
+
+                wb.total_cmp(&wa)
+            });
+
+            machines.truncate(k as usize);
+        }
+
+        let min_utilisation: f64 = group.machines
+            .iter()
+            .map(|m| m.utilisation)
+            .min_by(|a, b| a.total_cmp(&b))
+            .unwrap();
+        
+        let random_f: f64 = rand::random::<f64>();
+
+        if random_f.total_cmp(&min_utilisation) == std::cmp::Ordering::Less {
+            continue;
+        }
+
+        if let Some(machine) = weighted_random_choice(
+            &group.machines,
+            |m| (1.0 - m.utilisation) * m.traffic_weight
+        ) && machine.is_active {
+            return Some(machine.name.clone());
+        }
+
+    }
+
+    return weighted_random_choice(&fallback_machines, |_| 1.0).map(|m| m.name.clone());
 }
 
 fn get_serving_machine_count(req_per_min: &HashMap<String, u32>, vpid: &str, on_demand: bool) -> i32 {
@@ -26,7 +90,7 @@ fn get_serving_machine_count(req_per_min: &HashMap<String, u32>, vpid: &str, on_
     std::cmp::max((freq/5) as i32, 1)
 }
 
-fn get_popularity_score(req_per_min: &HashMap<String, u32>, vpid: &str, on_demand: bool) -> f32 {
+fn get_popularity_score(req_per_min: &HashMap<String, u32>, vpid: &str, on_demand: bool) -> f64 {
     if !req_per_min.contains_key(vpid) {
         if on_demand {
             return 1.0;
@@ -51,11 +115,42 @@ fn get_popularity_score(req_per_min: &HashMap<String, u32>, vpid: &str, on_deman
         i += 1;
 
         if *f == freq {
-            return i as f32 / all_freqs.len() as f32;
+            return i as f64 / all_freqs.len() as f64;
         }
     }
 
     return 1.0;
+}
+
+fn rendezvous_hash_weighting(machine: &machine::Machine, vipd_hash: u64) -> f64 {
+    // I do think this is a bit "magic", especially the use of ln
+    // and so would like to dig deeper.
+    // eg why not just sort by hash then truncate then do a weighted pick using sw_m / sum_m sw_m as
+    // weight - it's something about selecting them multiple times clearly
+    // Also seems like storage weight is a function of machine cache capacities in the group
+    // rather than needing to be a manual parameter.
+
+    let hash = hash::fnv1a_str(&machine.name, Some(vipd_hash));
+    let scaled = hash as f64 / f64::MAX;
+
+    return machine.storage_weight / (-1.0 * scaled.ln());
+}
+
+fn weighted_random_choice<T>(vec: &Vec<T>, weight: fn(&T) -> f64) -> Option<&T> {
+    let sum_weights: f64 = vec.iter().map(weight).sum();
+
+    let random_f: f64 = rand::random::<f64>() * sum_weights;
+
+    let mut sum: f64 = 0.0;
+
+    for elem in vec {
+        sum += weight(elem);
+        if random_f < sum {
+            return Some(elem);
+        }
+    }
+
+    return None;
 }
 
 #[cfg(test)]
@@ -76,7 +171,6 @@ mod tests {
         req_per_min.insert(String::from("vpid9"), 201);
         req_per_min.insert(String::from("vpid10"), 1000);
 
-        // TODO: treat missing vpids correctly
         let mut result = get_serving_machine_count(&req_per_min, "vpid0", true);
         assert_eq!(result, 1);
 
@@ -126,7 +220,6 @@ mod tests {
         req_freq.insert(String::from("vpid6"), 9);      // R = 3
         req_freq.insert(String::from("vpid7"), 9);      // R = 3
 
-        // TODO: treat missing vpids correctly
         let mut result = get_popularity_score(&req_freq, "vpid0", true);
         assert_eq!(result, 1.0);
 

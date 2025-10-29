@@ -4,45 +4,37 @@ use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::str::FromStr;
 
-#[derive(Debug, PartialEq, Clone)]
-pub struct MachineGroup(String);
-
 #[derive(Debug)]
-pub struct V4Matcher {
-    items: BTreeMap<u8, HashMap<Ipv4Addr, Vec<MachineGroup>>>
+pub struct V4Matcher<E> {
+    items: BTreeMap<u8, HashMap<Ipv4Addr, Vec<E>>>
 }
 
-impl V4Matcher {
+impl<E> V4Matcher<E> {
     pub fn new() -> Self {
         return V4Matcher { items: BTreeMap::new() };
     }
 
-    pub fn add(&mut self, cidr: &Ipv4Cidr, groups: Vec<MachineGroup>) {
+    pub fn add(&mut self, cidr: &Ipv4Cidr, groups: Vec<E>) {
         let prefix_key = cidr.network_length();
         let mask_key = cidr.mask() & cidr.first_address();
 
-        if let Some(mask_map) = self.items.get_mut(&prefix_key) {
-            mask_map.insert(mask_key, groups);
-        } else {
-            let mask_map = HashMap::from([(mask_key, groups)]);
-            self.items.insert(prefix_key, mask_map);
-        }
+        self.items
+            .entry(prefix_key)
+            .or_insert_with(HashMap::new)
+            .insert(mask_key, groups);
     }
 
-    pub fn matches(&self, address: &Ipv4Addr) -> Vec<&MachineGroup> {
-        let mut matches = self.items
-            .iter()
-            .map(|(prefix, mask_map)| {
-                mask_map
-                    .get(&(address & Ipv4Cidr::new(Ipv4Addr::UNSPECIFIED, *prefix).unwrap().mask()))
-                })
-            .flatten()
-            .flat_map(|g| g)
-            .collect::<Vec<&MachineGroup>>();
-        
-        matches.reverse();
+    pub fn matches(&self, address: &Ipv4Addr) -> Vec<&E> {
+        let mut result = Vec::new();
 
-        return matches;
+        for (&prefix, mask_map) in self.items.iter().rev() {
+            let mask = Ipv4Cidr::new(Ipv4Addr::UNSPECIFIED, prefix).unwrap().mask();
+            if let Some(groups) = mask_map.get(&(address & mask)) {
+                result.extend(groups);
+            }
+        }
+
+        return result;
     }
 }
 
@@ -52,15 +44,15 @@ mod tests {
 
     #[test]
     fn v4_matcher() {
-        let mut matcher = V4Matcher::new();
+        let mut matcher = V4Matcher::<String>::new();
 
         let mut result = matcher.matches(&Ipv4Addr::from_str("1.2.3.4").unwrap());
         assert!(result.is_empty());
 
-        let net1 = MachineGroup("V4 Network 1".to_string());
-        let net2 = MachineGroup("V4 Network 2".to_string());
-        let net3 = MachineGroup("V4 Network 3".to_string());
-        let net4 = MachineGroup("V4 Network 4".to_string());
+        let net1 = "V4 Network 1".to_string();
+        let net2 = "V4 Network 2".to_string();
+        let net3 = "V4 Network 3".to_string();
+        let net4 = "V4 Network 4".to_string();
 
         matcher.add(&Ipv4Cidr::from_str("10.10.10.128/25").unwrap(), vec![net1.clone()]);
         matcher.add(&Ipv4Cidr::from_str("10.10.0.0/16").unwrap(), vec![net2.clone()]);
@@ -78,10 +70,10 @@ mod tests {
 
     #[test]
     fn v4_matcher_default_networks() {
-        let mut matcher = V4Matcher::new();
+        let mut matcher = V4Matcher::<String>::new();
 
-        let net0 = MachineGroup("V4 default".to_string());
-        let net1 = MachineGroup("V4 Network 1".to_string());
+        let net0 = "V4 default".to_string();
+        let net1 = "V4 Network 1".to_string();
 
         matcher.add(&Ipv4Cidr::from_str("0.0.0.0/0").unwrap(), vec![net0.clone()]);
         matcher.add(&Ipv4Cidr::from_str("10.10.0.0/16").unwrap(), vec![net1.clone()]);
@@ -97,11 +89,11 @@ mod tests {
 
     #[test]
     fn v4_matcher_replace_network() {
-        let mut matcher = V4Matcher::new();
+        let mut matcher = V4Matcher::<String>::new();
 
-        let net0 = MachineGroup("V4 default".to_string());
-        let net1 = MachineGroup("V4 Network 1".to_string());
-        let net2 = MachineGroup("V4 Network 2".to_string());
+        let net0 = "V4 default".to_string();
+        let net1 = "V4 Network 1".to_string();
+        let net2 = "V4 Network 2".to_string();
 
         matcher.add(&Ipv4Cidr::from_str("0.0.0.0/0").unwrap(), vec![net0.clone()]);
         matcher.add(&Ipv4Cidr::from_str("10.10.0.0/16").unwrap(), vec![net1.clone()]);
