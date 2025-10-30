@@ -38,8 +38,8 @@ fn cra(matchmaker_state: &MatchmakerState, request: &Request) -> Option<String> 
 
         if 0 < k && k < machines.len() as i32 {
             machines.sort_unstable_by(|a, b| {
-                let wa = rendezvous_hash_weighting(&a, vipd_hash);
-                let wb = rendezvous_hash_weighting(&b, vipd_hash);
+                let wa = rendezvous_hash_weighting(a, vipd_hash);
+                let wb = rendezvous_hash_weighting(b, vipd_hash);
 
                 wb.total_cmp(&wa)
             });
@@ -50,7 +50,7 @@ fn cra(matchmaker_state: &MatchmakerState, request: &Request) -> Option<String> 
         let min_utilisation: f64 = group.machines
             .iter()
             .map(|m| m.utilisation)
-            .min_by(|a, b| a.total_cmp(&b))
+            .min_by(|a, b| a.total_cmp(b))
             .unwrap();
         
         let random_f: f64 = rand::random::<f64>();
@@ -68,7 +68,7 @@ fn cra(matchmaker_state: &MatchmakerState, request: &Request) -> Option<String> 
 
     }
 
-    return weighted_random_choice(&fallback_machines, |_| 1.0).map(|m| m.name.clone());
+    weighted_random_choice(&fallback_machines, |_| 1.0).map(|m| m.name.clone())
 }
 
 fn get_serving_machine_count(req_per_min: &HashMap<String, u32>, vpid: &str, on_demand: bool) -> i32 {
@@ -119,7 +119,7 @@ fn get_popularity_score(req_per_min: &HashMap<String, u32>, vpid: &str, on_deman
         }
     }
 
-    return 1.0;
+    1.0
 }
 
 fn rendezvous_hash_weighting(machine: &machine::Machine, vipd_hash: u64) -> f64 {
@@ -133,7 +133,7 @@ fn rendezvous_hash_weighting(machine: &machine::Machine, vipd_hash: u64) -> f64 
     let hash = hash::fnv1a_str(&machine.name, Some(vipd_hash));
     let scaled = hash as f64 / f64::MAX;
 
-    return machine.storage_weight / (-1.0 * scaled.ln());
+    machine.storage_weight / -scaled.ln()
 }
 
 fn weighted_random_choice<T>(vec: &Vec<T>, weight: fn(&T) -> f64) -> Option<&T> {
@@ -150,7 +150,7 @@ fn weighted_random_choice<T>(vec: &Vec<T>, weight: fn(&T) -> f64) -> Option<&T> 
         }
     }
 
-    return None;
+    None
 }
 
 #[cfg(test)]

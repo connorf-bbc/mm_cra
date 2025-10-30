@@ -11,7 +11,7 @@ pub struct V4Matcher<E> {
 
 impl<E> V4Matcher<E> {
     pub fn new() -> Self {
-        return V4Matcher { items: BTreeMap::new() };
+        V4Matcher { items: BTreeMap::new() }
     }
 
     pub fn add(&mut self, cidr: &Ipv4Cidr, groups: Vec<E>) {
@@ -20,7 +20,7 @@ impl<E> V4Matcher<E> {
 
         self.items
             .entry(prefix_key)
-            .or_insert_with(HashMap::new)
+            .or_default()
             .insert(mask_key, groups);
     }
 
@@ -37,7 +37,7 @@ impl<E> V4Matcher<E> {
             }
         }
 
-        return result;
+        result
     }
 }
 

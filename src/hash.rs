@@ -9,11 +9,11 @@ fn fnv1a(bytes: &[u8], maybe_h: Option<u64>) -> u64 {
     let mut hash = maybe_h.unwrap_or(FNV_OFFSET_BASIS);
 
     for b in bytes {
-        hash = hash ^ *b as u64;
+        hash ^= *b as u64;
         hash = hash.wrapping_mul(FNV_PRIME);
     }
 
-    return hash;
+    hash
 }
 
 #[cfg(test)]
