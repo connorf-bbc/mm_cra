@@ -28,8 +28,11 @@ impl<E> V4Matcher<E> {
         let mut result = Vec::new();
 
         for (&prefix, mask_map) in self.items.iter().rev() {
-            let mask = Ipv4Cidr::new(Ipv4Addr::UNSPECIFIED, prefix).unwrap().mask();
-            if let Some(groups) = mask_map.get(&(address & mask)) {
+            let mask: u32 = 0xFFFFFFFF_u32.checked_shl(32_u32 - prefix as u32).unwrap_or(0);
+
+            let key: Ipv4Addr = Ipv4Addr::from_bits(address.to_bits() & mask);
+
+            if let Some(groups) = mask_map.get(&key) {
                 result.extend(groups);
             }
         }

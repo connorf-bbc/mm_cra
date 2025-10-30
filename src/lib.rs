@@ -1,5 +1,5 @@
 mod hash;
-mod lpm;
+pub mod lpm;
 mod machine;
 
 use core::net::Ipv4Addr;
