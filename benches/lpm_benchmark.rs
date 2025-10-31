@@ -22,6 +22,9 @@ fn bench_lpm(c: &mut Criterion) {
 
     let mut group = c.benchmark_group("V4Matcher");
 
+    let mut v4matcher = V4Matcher::<String>::new();
+
+    // add
     let mut to_add: Vec<Ipv4Cidr> = Vec::new();
 
     for _ in 0..100_000 {
@@ -33,16 +36,6 @@ fn bench_lpm(c: &mut Criterion) {
         to_add.push(cidr);
     }
 
-    let mut to_lookup: Vec<Ipv4Addr> = Vec::new();
-
-    for _ in 0..100_000 {
-        let random_bits: u32 = rng.random::<u32>();
-
-        let address = Ipv4Addr::from_bits(random_bits);
-        to_lookup.push(address);
-    }
-
-    let mut v4matcher = V4Matcher::<String>::new();
 
     group.throughput(Throughput::Elements(100_000));
     group.bench_with_input(BenchmarkId::new("add", "100k"), &to_add, |b, to_add| {
@@ -53,7 +46,18 @@ fn bench_lpm(c: &mut Criterion) {
         });
     });
 
-    group.bench_with_input(BenchmarkId::new("matches", "100k"), &to_lookup, |b, to_lookup| {
+    // matches
+    let mut to_lookup: Vec<Ipv4Addr> = Vec::new();
+
+    for _ in 0..1_000_000 {
+        let random_bits: u32 = rng.random::<u32>();
+
+        let address = Ipv4Addr::from_bits(random_bits);
+        to_lookup.push(address);
+    }
+
+    group.throughput(Throughput::Elements(1_000_000));
+    group.bench_with_input(BenchmarkId::new("matches", "1M"), &to_lookup, |b, to_lookup| {
         b.iter(|| {
             for prefix in to_lookup.iter() {
                 v4matcher.matches(prefix);
